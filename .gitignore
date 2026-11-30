@@ -1,0 +1,12 @@
+# ABIDES simulation logs
+log/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# PyCharm settings
+.idea/
+
+# Mac system files
+.DS_Store
