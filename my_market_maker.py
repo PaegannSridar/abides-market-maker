@@ -37,7 +37,7 @@ class MyAgent(TradingAgent):
             super().request_data_subscription(
                 L3SubReqMsg(
                     symbol=self.symbols[0],
-                    freq=int(5e8)
+                    freq=int(1e8)
                 )
             )
             self.subscription_requested = True
@@ -60,15 +60,33 @@ class MyAgent(TradingAgent):
 
     def place_orders(self) -> None:
         position = self.get_holdings(self.symbols[0])
-        fair_price = self.calculate_fair_price(self.known_bids[self.symbols[0]], self.known_asks[self.symbols[0]])
+
+        known_bids_copy = dict(self.known_bids[self.symbols[0]])
+        known_asks_copy = dict(self.known_asks[self.symbols[0]])
+        order_ids = self.orders.keys()
+        for order_id in order_ids:
+            order = self.orders[order_id]
+            if isinstance(order, LimitOrder):
+                if order.side == Side.BID:
+                    known_bids_copy[order.limit_price] = known_bids_copy[order.limit_price] - order.quantity
+                else:
+                    known_asks_copy[order.limit_price] = known_asks_copy[order.limit_price] - order.quantity
+            else:
+                continue
+
+        cleaned_bids = [(price, size) for price, size in known_bids_copy.items() if size > 0]
+        cleaned_asks = [(price, size) for price, size in known_asks_copy.items() if size > 0]
+
+        fair_price = self.calculate_fair_price(cleaned_bids, cleaned_asks)
+        self.take_stale_quotes(fair_price)
+
         should_place_bid = True
         should_place_ask = True
 
         bid_price = math.floor(fair_price - self.spread)
-        bid_size = int(math.floor(max(10 - 0.5 * position, 0)))
+        bid_size = int(math.floor(max(20 - 0.5 * position, 0)))
         ask_price = math.ceil(fair_price + self.spread)
-        ask_size = int(math.floor(max(10 + 0.5 * position, 0)))
-        order_ids = self.orders.keys()
+        ask_size = int(math.floor(max(20 + 0.5 * position, 0)))
 
         for order_id in order_ids:
             order = self.orders[order_id]
@@ -94,8 +112,6 @@ class MyAgent(TradingAgent):
         if ask_size != 0 and should_place_ask:
             self.place_limit_order(self.symbols[0], ask_size, Side.ASK, ask_price)
 
-
-
     def calculate_fair_price(self, bids: List[Tuple[int, int]], asks: List[Tuple[int, int]]) -> float:
         n = min(len(bids), len(asks), 3)
 
@@ -106,6 +122,18 @@ class MyAgent(TradingAgent):
         fair_price = (avg_bid * ask_volume + avg_ask * bid_volume)/(bid_volume + ask_volume)
 
         return fair_price
+
+    def take_stale_quotes(self, fair_price: float) -> None:
+        for (price, size) in self.known_bids[self.symbols[0]]:
+            if price - 10 > fair_price:
+                self.place_limit_order(self.symbols[0], size, Side.ASK, price)
+            else:
+                continue
+        for (price, size) in self.known_asks[self.symbols[0]]:
+            if price + 10 < fair_price:
+                self.place_limit_order(self.symbols[0], size, Side.BID, price)
+            else:
+                continue
 
     def get_wake_frequency(self) -> NanosecondTime:
         return self.wake_up_freq

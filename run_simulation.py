@@ -5,7 +5,7 @@ from abides_markets.configs import rmsc04
 from abides_markets.utils import generate_latency_model
 from my_market_maker import MyAgent
 
-SEED = 20
+SEED = 1
 
 start = time.time()
 config = rmsc04.build_config(seed=SEED, end_time="18:00:00")
