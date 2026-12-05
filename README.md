@@ -24,7 +24,32 @@ traders (noise, value, momentum and market-maker agents) in the RMSC04 market co
 
 ## Results
 
-*In progress: multi-seed evaluation against the built-in market maker.*
+10 simulated days (seeds 20–30), market open 09:30–18:00, RMSC04 configuration.
+Profit per day in dollars, starting capital $100,000.
+
+| Metric | Version 1 | Version 2 |
+|---|-----------|-----------|
+| Seeds run | 10        | 10        |
+| Mean profit | −$135.88  | −$24.68   |
+| Median profit | −$140.83  | −$19.03   |
+| Std deviation | $114.15   | $71.27    |
+| Std error of mean | $36.10    | $22.54    |
+| Mean / std error | −3.76     | −1.10     |
+| Profitable days | 10%       | 40%       |
+| Worst day | −$323.97  | −$158.84  |
+| Best day | $68.25    | $95.38    |
+| Mean / std | −1.19     | −0.35     |
+
+- **Version 1:** quotes 1¢ either side of the fair price, cancels all orders each update, ±50 position limit.
+- **Version 2:** adds own-order removal, queue keeping with a cushion level, position-based order sizes, and stale-quote picking.
+
+**Interpretation:** neither version shows a statistically significant edge (|mean / std error| < 2).
+The basic version is close to a significant loss, consistent with adverse selection when quoting
+inside the spread.
+
+**Interpretation:** neither version shows a statistically significant edge (|mean/SE| < 2).
+The basic version is close to a significant loss, consistent with adverse selection when
+quoting inside the spread.
 
 ## Setup
 

@@ -3,7 +3,7 @@ import numpy as np
 from abides_core import abides
 from abides_markets.configs import rmsc04
 from abides_markets.utils import generate_latency_model
-from my_market_maker import MyAgent
+from my_market_maker2 import MyAgent
 
 SEED = 1
 

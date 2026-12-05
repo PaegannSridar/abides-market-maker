@@ -13,15 +13,15 @@ from abides_markets.messages.marketdata import L3DataMsg, L3SubReqMsg
 
 class MyAgent(TradingAgent):
     def __init__(self,
-                 id : int,
+                 id: int,
                  starting_cash,
-                 symbols : List[str],
-                 spread : int = 1,
-                 name : Optional[str] = None,
-                 agent_type : Optional[str]=None,
-                 random_state : Optional[np.random.RandomState]=None,
-                 wake_up_freq : NanosecondTime = str_to_ns("60s"),
-                 log_orders=True,) -> None:
+                 symbols: List[str],
+                 spread: int = 1,
+                 name: Optional[str] = None,
+                 agent_type: Optional[str] = None,
+                 random_state: Optional[np.random.RandomState] = None,
+                 wake_up_freq: NanosecondTime = str_to_ns("60s"),
+                 log_orders=True, ) -> None:
         super().__init__(id, name, agent_type, random_state, starting_cash, log_orders)
         # How frequently to trade
         self.wake_up_freq = wake_up_freq
@@ -31,7 +31,8 @@ class MyAgent(TradingAgent):
         self.subscription_requested = False
         self.detailed_bids = {}
         self.detailed_asks = {}
-    def wakeup(self, current_time : NanosecondTime) -> None:
+
+    def wakeup(self, current_time: NanosecondTime) -> None:
         can_trade = super().wakeup(current_time)
         if self.subscribe and not self.subscription_requested:
             super().request_data_subscription(
@@ -41,8 +42,9 @@ class MyAgent(TradingAgent):
                 )
             )
             self.subscription_requested = True
+
     def receive_message(
-        self, current_time: NanosecondTime, sender_id: int, message: Message
+            self, current_time: NanosecondTime, sender_id: int, message: Message
     ) -> None:
         super().receive_message(current_time, sender_id, message)
         if self.mkt_open is None or current_time < self.mkt_open or self.mkt_closed:
@@ -78,6 +80,9 @@ class MyAgent(TradingAgent):
         cleaned_asks = [(price, size) for price, size in known_asks_copy.items() if size > 0]
 
         fair_price = self.calculate_fair_price(cleaned_bids, cleaned_asks)
+        if fair_price is None:
+            self.cancel_all_orders()
+            return None
         self.take_stale_quotes(fair_price)
 
         should_place_bid = True
@@ -112,26 +117,29 @@ class MyAgent(TradingAgent):
         if ask_size != 0 and should_place_ask:
             self.place_limit_order(self.symbols[0], ask_size, Side.ASK, ask_price)
 
-    def calculate_fair_price(self, bids: List[Tuple[int, int]], asks: List[Tuple[int, int]]) -> float:
+    def calculate_fair_price(self, bids: List[Tuple[int, int]], asks: List[Tuple[int, int]]) -> Optional[float]:
         n = min(len(bids), len(asks), 3)
 
         bid_volume = sum([bid[1] for bid in bids[:n]])
         ask_volume = sum([ask[1] for ask in asks[:n]])
-        avg_bid = sum([math.prod(bid) for bid in bids[:n]])/bid_volume
-        avg_ask = sum([math.prod(ask) for ask in asks[:n]])/ask_volume
-        fair_price = (avg_bid * ask_volume + avg_ask * bid_volume)/(bid_volume + ask_volume)
+        if bid_volume == 0 or ask_volume == 0:
+            return None
+        else:
+            avg_bid = sum([math.prod(bid) for bid in bids[:n]]) / bid_volume
+            avg_ask = sum([math.prod(ask) for ask in asks[:n]]) / ask_volume
+            fair_price = (avg_bid * ask_volume + avg_ask * bid_volume) / (bid_volume + ask_volume)
 
-        return fair_price
+            return fair_price
 
     def take_stale_quotes(self, fair_price: float) -> None:
         for (price, size) in self.known_bids[self.symbols[0]]:
             if price - 10 > fair_price:
-                self.place_limit_order(self.symbols[0], size, Side.ASK, price)
+                self.place_limit_order(self.symbols[0], min(size, 10), Side.ASK, price)
             else:
                 continue
         for (price, size) in self.known_asks[self.symbols[0]]:
             if price + 10 < fair_price:
-                self.place_limit_order(self.symbols[0], size, Side.BID, price)
+                self.place_limit_order(self.symbols[0], min(size, 10), Side.BID, price)
             else:
                 continue
 
