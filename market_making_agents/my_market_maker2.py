@@ -7,7 +7,7 @@ from abides_markets.agents import TradingAgent
 from abides_core import Message, NanosecondTime
 from abides_core.utils import str_to_ns
 
-from abides_markets.orders import Side, LimitOrder
+from abides_markets.orders import Side, LimitOrder, Order
 from abides_markets.messages.marketdata import L3DataMsg, L3SubReqMsg
 
 
@@ -16,21 +16,28 @@ class MyAgent(TradingAgent):
                  id: int,
                  starting_cash,
                  symbols: List[str],
-                 spread: int = 1,
+                 spread: float = 1,
                  name: Optional[str] = None,
                  agent_type: Optional[str] = None,
                  random_state: Optional[np.random.RandomState] = None,
                  wake_up_freq: NanosecondTime = str_to_ns("60s"),
-                 log_orders=True, ) -> None:
+                 log_orders=True,
+                 depth: int = 6,
+                 fair_cap: Optional[float] = None, ) -> None:
         super().__init__(id, name, agent_type, random_state, starting_cash, log_orders)
         # How frequently to trade
         self.wake_up_freq = wake_up_freq
         self.symbols = symbols
         self.spread = spread
+        self.depth = depth
+        self.fair_cap = fair_cap
         self.subscribe = True
         self.subscription_requested = False
         self.detailed_bids = {}
         self.detailed_asks = {}
+        self.fills = []
+        self.now = 0
+        self.mid_history = []
 
     def wakeup(self, current_time: NanosecondTime) -> None:
         can_trade = super().wakeup(current_time)
@@ -46,6 +53,7 @@ class MyAgent(TradingAgent):
     def receive_message(
             self, current_time: NanosecondTime, sender_id: int, message: Message
     ) -> None:
+        self.now = current_time
         super().receive_message(current_time, sender_id, message)
         if self.mkt_open is None or current_time < self.mkt_open or self.mkt_closed:
             return
@@ -58,6 +66,7 @@ class MyAgent(TradingAgent):
                 self.detailed_bids[message.symbol] = message.bids
                 self.known_bids[message.symbol] = [(i[0], sum(i[1])) for i in message.bids]
                 self.known_asks[message.symbol] = [(i[0], sum(i[1])) for i in message.asks]
+                self.mid_history.append((self.now, self.calculate_mid(self.known_bids["ABM"], self.known_asks["ABM"])))
                 self.place_orders()
 
     def place_orders(self) -> None:
@@ -84,6 +93,13 @@ class MyAgent(TradingAgent):
             self.cancel_all_orders()
             return None
         self.take_stale_quotes(fair_price)
+
+        if self.fair_cap is not None:
+            mid_price = self.mid_history[-1][1]
+            if fair_price > mid_price:
+                fair_price = min(fair_price, mid_price + self.fair_cap)
+            else:
+                fair_price = max(fair_price, mid_price - self.fair_cap)
 
         should_place_bid = True
         should_place_ask = True
@@ -118,7 +134,7 @@ class MyAgent(TradingAgent):
             self.place_limit_order(self.symbols[0], ask_size, Side.ASK, ask_price)
 
     def calculate_fair_price(self, bids: List[Tuple[int, int]], asks: List[Tuple[int, int]]) -> Optional[float]:
-        n = min(len(bids), len(asks), 3)
+        n = min(len(bids), len(asks), self.depth)
 
         bid_volume = sum([bid[1] for bid in bids[:n]])
         ask_volume = sum([ask[1] for ask in asks[:n]])
@@ -145,3 +161,13 @@ class MyAgent(TradingAgent):
 
     def get_wake_frequency(self) -> NanosecondTime:
         return self.wake_up_freq
+
+    def order_executed(self, order: Order) -> None:
+        super().order_executed(order)
+        if order.side == Side.BID:
+            self.fills.append((self.now, order.quantity, order.fill_price, self.mid_history[-1][1]))
+        else:
+            self.fills.append((self.now, -order.quantity, order.fill_price, self.mid_history[-1][1]))
+
+    def calculate_mid(self, bids: List[Tuple[int, int]], asks: List[Tuple[int, int]]) -> Optional[float]:
+        return (bids[0][0] + asks[0][0]) / 2

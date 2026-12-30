@@ -35,6 +35,7 @@ class MyAgent(TradingAgent):
         self.fills = []
         self.now = 0
         self.mid_history = []
+
     def wakeup(self, current_time: NanosecondTime) -> None:
         can_trade = super().wakeup(current_time)
         if self.subscribe and not self.subscription_requested:
@@ -84,11 +85,18 @@ class MyAgent(TradingAgent):
         cleaned_bids = [(price, size) for price, size in known_bids_copy.items() if size > 0]
         cleaned_asks = [(price, size) for price, size in known_asks_copy.items() if size > 0]
 
+        mid_price = self.mid_history[-1][1]
         fair_price = self.calculate_fair_price(cleaned_bids, cleaned_asks)
+
         if fair_price is None:
             self.cancel_all_orders()
             return None
         self.take_stale_quotes(fair_price)
+
+        if fair_price > mid_price:
+            fair_price = min(fair_price, mid_price + 4)
+        else:
+            fair_price = max(fair_price, mid_price - 4)
 
         should_place_bid = True
         should_place_ask = True
@@ -123,8 +131,7 @@ class MyAgent(TradingAgent):
             self.place_limit_order(self.symbols[0], ask_size, Side.ASK, ask_price)
 
     def calculate_fair_price(self, bids: List[Tuple[int, int]], asks: List[Tuple[int, int]]) -> Optional[float]:
-        n = min(len(bids), len(asks), 3)
-
+        n = min(len(bids), len(asks), 6)
         bid_volume = sum([bid[1] for bid in bids[:n]])
         ask_volume = sum([ask[1] for ask in asks[:n]])
         if bid_volume == 0 or ask_volume == 0:
@@ -159,4 +166,4 @@ class MyAgent(TradingAgent):
             self.fills.append((self.now, -order.quantity, order.fill_price, self.mid_history[-1][1]))
 
     def calculate_mid(self, bids: List[Tuple[int, int]], asks: List[Tuple[int, int]]) -> Optional[float]:
-        return (bids[0][0] + asks[0][0])/2
+        return (bids[0][0] + asks[0][0]) / 2

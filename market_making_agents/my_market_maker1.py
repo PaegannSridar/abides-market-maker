@@ -7,7 +7,7 @@ from abides_markets.agents import TradingAgent
 from abides_core import Message, NanosecondTime
 from abides_core.utils import str_to_ns
 
-from abides_markets.orders import Side
+from abides_markets.orders import Side, Order
 from abides_markets.messages.marketdata import L3DataMsg, L3SubReqMsg
 
 
@@ -30,6 +30,9 @@ class MyAgent(TradingAgent):
         self.subscription_requested = False
         self.detailed_bids = {}
         self.detailed_asks = {}
+        self.fills = []
+        self.now = 0
+        self.mid_history = []
 
     def wakeup(self, current_time: NanosecondTime) -> None:
         can_trade = super().wakeup(current_time)
@@ -37,7 +40,7 @@ class MyAgent(TradingAgent):
             super().request_data_subscription(
                 L3SubReqMsg(
                     symbol=self.symbols[0],
-                    freq=int(1e8)
+                    freq=int(1e9)
                 )
             )
             self.subscription_requested = True
@@ -45,6 +48,7 @@ class MyAgent(TradingAgent):
     def receive_message(
             self, current_time: NanosecondTime, sender_id: int, message: Message
     ) -> None:
+        self.now = current_time
         super().receive_message(current_time, sender_id, message)
         if self.mkt_open is None or current_time < self.mkt_open or self.mkt_closed:
             return
@@ -56,6 +60,7 @@ class MyAgent(TradingAgent):
             self.detailed_bids[message.symbol] = message.bids
             self.known_bids[message.symbol] = [(i[0], sum(i[1])) for i in message.bids]
             self.known_asks[message.symbol] = [(i[0], sum(i[1])) for i in message.asks]
+            self.mid_history.append((self.now, self.calculate_mid(self.known_bids["ABM"], self.known_asks["ABM"])))
             self.place_orders()
 
     def place_orders(self) -> None:
@@ -87,3 +92,13 @@ class MyAgent(TradingAgent):
 
     def get_wake_frequency(self) -> NanosecondTime:
         return self.wake_up_freq
+
+    def order_executed(self, order: Order) -> None:
+        super().order_executed(order)
+        if order.side == Side.BID:
+            self.fills.append((self.now, order.quantity, order.fill_price, self.mid_history[-1][1]))
+        else:
+            self.fills.append((self.now, -order.quantity, order.fill_price, self.mid_history[-1][1]))
+
+    def calculate_mid(self, bids: List[Tuple[int, int]], asks: List[Tuple[int, int]]) -> Optional[float]:
+        return (bids[0][0] + asks[0][0]) / 2
